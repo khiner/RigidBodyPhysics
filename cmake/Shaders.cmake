@@ -1,4 +1,4 @@
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 find_program(Xcrun xcrun REQUIRED)
 execute_process(COMMAND ${Xcrun} --find metal RESULT_VARIABLE MetalStatus OUTPUT_QUIET ERROR_QUIET)
 if(NOT MetalStatus EQUAL 0)
