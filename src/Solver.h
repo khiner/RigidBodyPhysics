@@ -183,7 +183,6 @@ private:
     NS::SharedPtr<MTL4::ArgumentTable> Table;
     NS::SharedPtr<MTL4::CommandAllocator> Allocator;
     NS::SharedPtr<MTL4::CommandBuffer> Commands;
-    NS::SharedPtr<MTL::SharedEvent> Done;
     NS::SharedPtr<MTL::ResidencySet> Residency;
     mtl::Buffer<StepParams> Params;
     mtl::Buffer<uint32_t> ColorCursor;
@@ -198,7 +197,6 @@ private:
     mtl::Buffer<SolveCommandData> SolveCommandDataBuffer;
     mtl::Buffer<uint32_t> SolveCommandRanges;
     OutputLayout Layout;
-    uint64_t Signal{};
     bool Advancing = false;
     World *PendingGeometry = nullptr;
     uint32_t PendingGeometryBodies = 0, PendingGeometryCapacity = 0;

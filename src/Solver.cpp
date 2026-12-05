@@ -72,7 +72,6 @@ Solver::Solver(const mtl::Context &context) : Context(context) {
     auto table = NS::TransferPtr(context.Device->newArgumentTable(descriptor.get(), &error));
     auto allocator = NS::TransferPtr(context.Device->newCommandAllocator());
     auto commands = NS::TransferPtr(context.Device->newCommandBuffer());
-    auto done = NS::TransferPtr(context.Device->newSharedEvent());
 
     Params = {context.Device.get(), BatchSteps};
     ColorGroups = {context.Device.get(), BatchSteps * MaxSupportedColors * 3};
@@ -96,7 +95,6 @@ Solver::Solver(const mtl::Context &context) : Context(context) {
     Table = std::move(table);
     Allocator = std::move(allocator);
     Commands = std::move(commands);
-    Done = std::move(done);
     Residency = std::move(residency);
 }
 
@@ -104,7 +102,7 @@ Solver::~Solver() {
     const mtl::AutoreleasePool pool;
     Context.Queue->removeResidencySet(Residency.get());
     mtl::Drain(Context.Queue.get());
-    mtl::AutoreleasePool::Release(SolveCommands, Residency, Done, Commands, Allocator, Table, Pipelines);
+    mtl::AutoreleasePool::Release(SolveCommands, Residency, Commands, Allocator, Table, Pipelines);
 }
 
 MTL::ComputePipelineState *Solver::Pipeline(uint32_t index) {
@@ -848,9 +846,16 @@ AdvanceResult Solver::Advance(World &world, const StepSettings &settings, uint32
         }
         recording.End();
         const MTL4::CommandBuffer *list[]{Commands.get()};
-        Context.Queue->commit(list, 1);
-        Context.Queue->signalEvent(Done.get(), ++Signal);
-        while (!Done->waitUntilSignaledValue(Signal, 1000)) {}
+        std::binary_semaphore done{0};
+        std::string gpu_error;
+        auto options = mtl::Make<MTL4::CommitOptions>();
+        options->addFeedbackHandler([&](MTL4::CommitFeedback *feedback) {
+            if (NS::Error *error = feedback->error()) gpu_error = error->localizedDescription()->utf8String();
+            done.release();
+        });
+        Context.Queue->commit(list, 1, options.get());
+        done.acquire();
+        if (!gpu_error.empty()) throw std::runtime_error("Physics step failed: " + gpu_error);
 
         std::exception_ptr observer_error;
         for (uint32_t index = 0; index < count; ++index) {
