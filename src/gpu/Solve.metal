@@ -3172,18 +3172,19 @@ kernel void CollectContacts(
 #if COLLECT_LANES >= 32
     threadgroup_barrier(mem_flags::mem_device);
     if (lane >= 32) return;
-    const uint final_count = simd_shuffle(count, 0);
     constexpr uint final_stride = 32;
 #else
     if (lane != 0) return;
-    const uint final_count = count;
     constexpr uint final_stride = 1;
 #endif
+    // The dense run of active slots is the body's contact count.
+    uint final_count = 0;
+    while (final_count < ContactsPerBody && slots[final_count].Active) ++final_count;
     const float own_inverse_mass = masses[body].InvMass;
-    for (uint first = 0; lane == 0 && first < count;) {
+    for (uint first = 0; lane == 0 && first < final_count;) {
         const Index other = slots[first].BodyB;
         uint end = first + 1;
-        while (end < count && slots[end].BodyB == other) ++end;
+        while (end < final_count && slots[end].BodyB == other) ++end;
         atomic_fetch_add_explicit((device atomic_uint *)&incoming[other].Count, end - first, memory_order_relaxed);
         first = end;
     }
@@ -3206,7 +3207,7 @@ kernel void CollectContacts(
     }
     if (lane != 0) return;
     // Emit events after replacement and welding finish so only retained contacts are reported.
-    for (uint k = 0; k < count; ++k) {
+    for (uint k = 0; k < final_count; ++k) {
         if (inherited[k] != NoIndex) claimed |= 1ul << inherited[k];
         events[reported++] = ContactEvent{body, slots[k].BodyB, slots[k].Feature, slots[k].SubShape, slots[k].Children, uint(inherited[k] != NoIndex ? ContactPersisted : ContactAdded), slots[k].SubShapeA};
     }
