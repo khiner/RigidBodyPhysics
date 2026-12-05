@@ -882,9 +882,10 @@ static bool PushFace(
 template<uint Capacity = MaxEpaVertices, bool Curved = false>
 static bool Epa(Poly a, Poly b, device const float3 *pool, thread Mink *simplex, thread float3 &normal, thread float &depth, uint lane) {
     Mink vertices[Capacity];
-    uint faces[(2 * Capacity)][3];
-    float3 planes[(2 * Capacity)];
-    float offsets[(2 * Capacity)];
+    // Every polytope array element holds a written value, so stack bytes left by other GPU work never reach the result.
+    uint faces[(2 * Capacity)][3]{};
+    float3 planes[(2 * Capacity)]{};
+    float offsets[(2 * Capacity)]{};
     uint vertex_count = 4, face_count = 0;
     for (uint i = 0; i < 4; ++i) vertices[i] = simplex[i];
 
@@ -918,7 +919,7 @@ static bool Epa(Poly a, Poly b, device const float3 *pool, thread Mink *simplex,
         const Mink next = MinkSupport(a, b, pool, normal, lane);
         if (dot(next.At, normal) - least < 1e-6f) return true;
 
-        uint2 rim[(2 * Capacity)];
+        uint2 rim[(2 * Capacity)]{};
         uint rim_count = 0, kept = 0;
         for (uint f = 0; f < face_count; ++f) {
             if (Curved ? EpaSide(vertices[faces[f][0]].At, vertices[faces[f][1]].At, vertices[faces[f][2]].At, next.At) > 0 : dot(planes[f], next.At) - offsets[f] > 1e-9f) {
