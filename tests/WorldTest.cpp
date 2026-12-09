@@ -58,11 +58,14 @@ TEST_CASE_FIXTURE(OneWorld, "world: fixed topology mesh updates preserve shared 
     CHECK(std::memcmp(&second_mass, &world.Masses[second], sizeof(BodyMass)) == 0);
     for (std::size_t i = 0; i < vertices.size(); ++i) CHECK(simd::all(vertices[i] == deformed[i]));
     for (std::size_t i = 0; i < triangles.size(); ++i) {
-        CHECK(triangles[i].A == topology[i].A);CHECK(triangles[i].B == topology[i].B);
-        CHECK(triangles[i].C == topology[i].C);CHECK(triangles[i].OwnedEdges == topology[i].OwnedEdges);
+        CHECK(triangles[i].A == topology[i].A);
+        CHECK(triangles[i].B == topology[i].B);
+        CHECK(triangles[i].C == topology[i].C);
+        CHECK(triangles[i].OwnedEdges == topology[i].OwnedEdges);
     }
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        CHECK(nodes[i].First == tree[i].First);CHECK(nodes[i].Count == tree[i].Count);
+        CHECK(nodes[i].First == tree[i].First);
+        CHECK(nodes[i].Count == tree[i].Count);
     }
     CHECK(nodes[0].Low.y == doctest::Approx(-.2f));
     CHECK(nodes[0].High.y == doctest::Approx(.2f));
@@ -499,13 +502,16 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept mesh BVH returns every triangle pair a
     for (uint32_t i = 0; i < 10; ++i) {
         const uint32_t start = uint32_t(points.size());
         const float x = 2.f * i;
-        points.push_back(float3{x, 0, 0}); points.push_back(float3{x + 1, 0, 0}); points.push_back(float3{x, 0, 1});
+        points.push_back(float3{x, 0, 0});
+        points.push_back(float3{x + 1, 0, 0});
+        points.push_back(float3{x, 0, 1});
         indices.insert(indices.end(), {start, start + 1, start + 2});
     }
     const Index mesh = world.AddMesh(points, indices);
     const Index a = world.AddBody({.Shape = mesh, .Density = 0, .GeometryActive = true});
     const Index b = world.AddBody({.Pose = At(float3{0, 2, 0}), .Shape = mesh, .Density = 0});
-    REQUIRE(a != NoIndex); REQUIRE(b != NoIndex);
+    REQUIRE(a != NoIndex);
+    REQUIRE(b != NoIndex);
     const Shape shape = world.Shapes[mesh];
     REQUIRE(shape.NodeCount > 1);
     std::vector<SweptBounds> ba(shape.VertexCount), bb(shape.VertexCount);
@@ -521,9 +527,12 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept mesh BVH returns every triangle pair a
     const auto pairs = world.CollectSweptTriangles(inputs, 0, 100);
     REQUIRE(pairs.size() == 10);
     for (const auto &pair : pairs) {
-        CHECK(pair.A == world.IdOf(a)); CHECK(pair.B == world.IdOf(b));
-        CHECK(pair.ShapeA == mesh); CHECK(pair.ShapeB == mesh);
-        CHECK(pair.ChildA == NoIndex); CHECK(pair.ChildB == NoIndex);
+        CHECK(pair.A == world.IdOf(a));
+        CHECK(pair.B == world.IdOf(b));
+        CHECK(pair.ShapeA == mesh);
+        CHECK(pair.ShapeB == mesh);
+        CHECK(pair.ChildA == NoIndex);
+        CHECK(pair.ChildB == NoIndex);
         CHECK(pair.TriangleA == pair.TriangleB);
     }
     std::reverse(inputs.begin(), inputs.end());
@@ -544,11 +553,11 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept mesh query honors leaf filters activit
     REQUIRE(compound != NoIndex);
     const Index a = world.AddBody({.Shape = compound, .Density = 0, .GeometryActive = true});
     const Index b = world.AddBody({.Shape = mesh, .Density = 0});
-    REQUIRE(a != NoIndex); REQUIRE(b != NoIndex);
+    REQUIRE(a != NoIndex);
+    REQUIRE(b != NoIndex);
     const SweptBounds broad{{-2, -2, -2}, {2, 2, 2}};
     std::vector<SweptBounds> vertices(world.Shapes[mesh].VertexCount, broad);
-    std::vector<SweptMesh> inputs{{world.IdOf(a), world.Child(compound, 0), 0, vertices},
-        {world.IdOf(a), world.Child(compound, 1), 1, vertices}, {world.IdOf(b), mesh, NoIndex, vertices}};
+    std::vector<SweptMesh> inputs{{world.IdOf(a), world.Child(compound, 0), 0, vertices}, {world.IdOf(a), world.Child(compound, 1), 1, vertices}, {world.IdOf(b), mesh, NoIndex, vertices}};
     const auto pairs = world.CollectSweptTriangles(inputs, 0, 32);
     CHECK(pairs.size() == 8); // Four triangle pairs per leaf; never self-body pairs.
     world.Shapes[world.Child(compound, 1)].HasFilter = true;
@@ -565,7 +574,8 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept mesh query honors leaf filters activit
     REQUIRE(world.RemoveJoint(joint));
     CHECK(world.CollectSweptTriangles(inputs, 0, 32) == filtered);
     CHECK_THROWS_AS(world.CollectSweptTriangles(std::span(inputs).first(2), 0, 32), std::invalid_argument);
-    auto duplicate = inputs; duplicate.push_back(inputs.back());
+    auto duplicate = inputs;
+    duplicate.push_back(inputs.back());
     CHECK_THROWS_AS(world.CollectSweptTriangles(duplicate, 0, 32), std::invalid_argument);
     CHECK_THROWS_AS(world.CollectSweptTriangles(inputs, -1, 32), std::invalid_argument);
     CHECK_THROWS_AS(world.CollectSweptTriangles(inputs, 0, 0), std::invalid_argument);
@@ -578,7 +588,8 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept mesh query honors leaf filters activit
     // or dynamics are explicitly reset. Reclaim before exercising generation.
     world.ResetDynamics();
     const Index reused = world.AddBody({.Shape = mesh, .Density = 0});
-    REQUIRE(reused == b); CHECK(world.IdOf(reused) != old);
+    REQUIRE(reused == b);
+    CHECK(world.IdOf(reused) != old);
     CHECK_THROWS_AS(world.CollectSweptTriangles(inputs, 0, 32), std::invalid_argument);
     inputs.back().Body = world.IdOf(reused);
     const auto refreshed = world.CollectSweptTriangles(inputs, 0, 32);
@@ -593,7 +604,8 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept interval axes reject disjoint coplanar
     const Index sa = world.AddMesh(pa, indices), sb = world.AddMesh(pb, indices);
     const Index a = world.AddBody({.Shape = sa, .Density = 0, .GeometryActive = true});
     const Index b = world.AddBody({.Shape = sb, .Density = 0});
-    REQUIRE(a != NoIndex); REQUIRE(b != NoIndex);
+    REQUIRE(a != NoIndex);
+    REQUIRE(b != NoIndex);
     const auto bounds = [&](Index shape) {
         std::vector<SweptBounds> result;
         const auto &s = world.Shapes[shape];
@@ -610,9 +622,15 @@ TEST_CASE_FIXTURE(OneWorld, "world: swept interval axes reject disjoint coplanar
     CHECK(world.CollectSweptTriangles(inputs, .3, 1).empty());
     CHECK(world.CollectSweptTriangles(inputs, .36, 1).size() == 1);
     // Closed interval contains a translated touching configuration (x+z=2).
-    for (auto &v : bb) { v.Low[0] -= .25; v.Low[2] -= .25; }
+    for (auto &v : bb) {
+        v.Low[0] -= .25;
+        v.Low[2] -= .25;
+    }
     CHECK(world.CollectSweptTriangles(inputs, 0, 1).size() == 1);
     // Widen to an interior crossing, with initial/final triangles still clear.
-    for (auto &v : bb) { v.Low[0] -= .5; v.Low[2] -= .5; }
+    for (auto &v : bb) {
+        v.Low[0] -= .5;
+        v.Low[2] -= .5;
+    }
     CHECK(world.CollectSweptTriangles(inputs, 0, 1).size() == 1);
 }

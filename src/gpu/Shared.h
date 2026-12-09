@@ -333,7 +333,9 @@ struct MeshRefitTriangle {
 struct MeshRefitNode {
     uint Index, First, Count, FirstTriangle, Left, Right, Depth;
 };
-struct MeshRefitCounts { uint Vertices, Triangles, Nodes, Reserved; };
+struct MeshRefitCounts {
+    uint Vertices, Triangles, Nodes, Reserved;
+};
 
 struct Filter {
     uint Layer;

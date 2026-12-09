@@ -1935,9 +1935,7 @@ static device GeometryManifold *QueryResults(device uint *pool) { return (device
 
 // Ordered per-query reset: host writes cannot reset a later query in the
 // same submitted block. These slots never alias public World buffers.
-kernel void ResetGeometryOutput(device GeometryQueryStatus *result [[buffer(1)]],
-    device uint *pool [[buffer(11)]], device uint *count [[buffer(16)]],
-    constant StepParams &p [[buffer(7)]]) {
+kernel void ResetGeometryOutput(device GeometryQueryStatus *result [[buffer(1)]], device uint *pool [[buffer(11)]], device uint *count [[buffer(16)]], constant StepParams &p [[buffer(7)]]) {
     *count = 0;
     result->Count = result->Errors = result->Complete = 0;
     if (p.QueuedQueries) {
@@ -1947,14 +1945,15 @@ kernel void ResetGeometryOutput(device GeometryQueryStatus *result [[buffer(1)]]
         h.DispatchY = h.DispatchZ = h.GeometryY = h.GeometryZ = h.InputY = h.InputZ = 1;
     }
 }
-kernel void FinishGeometryOutput(device GeometryQueryStatus *result [[buffer(1)]],
-    device const BroadPhaseNode *nodes [[buffer(14)]], device const uint *count [[buffer(16)]],
-    constant StepParams &p [[buffer(7)]]) {
-    if (result->Errors) { result->Count = 0; result->Complete = 1; return; }
+kernel void FinishGeometryOutput(device GeometryQueryStatus *result [[buffer(1)]], device const BroadPhaseNode *nodes [[buffer(14)]], device const uint *count [[buffer(16)]], constant StepParams &p [[buffer(7)]]) {
+    if (result->Errors) {
+        result->Count = 0;
+        result->Complete = 1;
+        return;
+    }
     const BroadPhaseNode root = nodes[BroadPhaseRoot(p.BodyCount)];
     result->Count = *count;
-    result->Errors = (root.Ready != (p.BodyCount <= RadixSimdWidth ? 0u : 2u) || root.Errors ? 1u : 0u)
-        | (*count > p.GeometryCapacity ? 2u : 0u);
+    result->Errors = (root.Ready != (p.BodyCount <= RadixSimdWidth ? 0u : 2u) || root.Errors ? 1u : 0u) | (*count > p.GeometryCapacity ? 2u : 0u);
     result->Complete = 1;
 }
 
@@ -2606,16 +2605,11 @@ static void CollectManifold(
             const float3 relative_velocity = (own_velocity.Linear + cross(own_velocity.Angular, points_here[i] - pose.Position)) -
                 (other_velocity.Linear + cross(other_velocity.Angular, points_there[i] - target_pose.Position));
             const bool resting = length(relative_velocity - normal * dot(relative_velocity, normal)) < 1e-3f;
-            const float friction = Combine(resting ? material_a.StaticFriction : material_a.DynamicFriction,
-                resting ? material_b.StaticFriction : material_b.DynamicFriction,
-                material_a.FrictionCombine, material_b.FrictionCombine);
-            const float restitution = Combine(material_a.Restitution, material_b.Restitution,
-                material_a.RestitutionCombine, material_b.RestitutionCombine);
+            const float friction = Combine(resting ? material_a.StaticFriction : material_a.DynamicFriction, resting ? material_b.StaticFriction : material_b.DynamicFriction, material_a.FrictionCombine, material_b.FrictionCombine);
+            const float restitution = Combine(material_a.Restitution, material_b.Restitution, material_a.RestitutionCombine, material_b.RestitutionCombine);
             const uint at = atomic_fetch_add_explicit(geometry_count, 1u, memory_order_relaxed);
             if (at < p.GeometryCapacity)
-                geometry_contacts[at] = {points_here[i], points_there[i], normal,
-                    dot(normal, points_here[i] - points_there[i]), friction, restitution,
-                    body, other, features[i], sub_shape_a, sub_shape, children};
+                geometry_contacts[at] = {points_here[i], points_there[i], normal, dot(normal, points_here[i] - points_there[i]), friction, restitution, body, other, features[i], sub_shape_a, sub_shape, children};
             continue;
         }
         // The first matching geometric contact retains ownership.
@@ -2796,27 +2790,27 @@ kernel void CollectContacts(
     if (p.GeometryOnly) {
         if (lane == 0) history.was_feature[0] = NoIndex;
     } else {
-    // One SIMD group copies the dense history run without changing its sentinel.
+        // One SIMD group copies the dense history run without changing its sentinel.
 #if COLLECT_LANES >= 32
-    if (lane < 32) {
-        uint first_inactive = ContactsPerBody;
-        for (uint i = lane; i < ContactsPerBody; i += 32)
-            if (!slots[i].Active) first_inactive = min(first_inactive, i);
-        first_inactive = simd_min(first_inactive);
-        for (uint i = lane; i < first_inactive; i += 32) SaveContactHistory(history, slots, i);
-        if (lane == 0 && first_inactive < ContactsPerBody) history.was_feature[first_inactive] = NoIndex;
-    }
+        if (lane < 32) {
+            uint first_inactive = ContactsPerBody;
+            for (uint i = lane; i < ContactsPerBody; i += 32)
+                if (!slots[i].Active) first_inactive = min(first_inactive, i);
+            first_inactive = simd_min(first_inactive);
+            for (uint i = lane; i < first_inactive; i += 32) SaveContactHistory(history, slots, i);
+            if (lane == 0 && first_inactive < ContactsPerBody) history.was_feature[first_inactive] = NoIndex;
+        }
 #else
 
-    if (lane == 0) {
-        for (uint i = 0; i < ContactsPerBody; ++i) {
-            if (!slots[i].Active) {
-                history.was_feature[i] = NoIndex;
-                break;
+        if (lane == 0) {
+            for (uint i = 0; i < ContactsPerBody; ++i) {
+                if (!slots[i].Active) {
+                    history.was_feature[i] = NoIndex;
+                    break;
+                }
+                SaveContactHistory(history, slots, i);
             }
-            SaveContactHistory(history, slots, i);
         }
-    }
 #endif
     }
     if (COLLECT_LANES > 1) threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);

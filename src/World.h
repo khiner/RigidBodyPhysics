@@ -272,7 +272,6 @@ struct World {
     // capacity overflow throws without publishing a partial result.
     std::vector<SweptTrianglePair> CollectSweptTriangles(std::span<const SweptMesh>, double margin, uint32_t capacity) const;
 
-
     // Mark internal faces between stationary boxes or hulls with identical effective masks and scopes.
     // Every call recomputes welding over the bodies whose bounds touch, and stores masks on private shape copies.
     // Only a body whose mask changed takes the new mask and wakes.

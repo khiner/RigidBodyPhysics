@@ -1208,13 +1208,14 @@ bool World::SetMeshVertices(Index index, std::span<const float3> points) {
     std::ranges::copy(vertices, ShapeVertices.All().begin() + shape.FirstVertex);
     std::ranges::copy(triangles, current_triangles.begin());
     std::ranges::copy(nodes, current_nodes.begin());
-    for (Index body = 0; body < NumBodies; ++body) if (Alive(body)) {
-        const Index held = BodyShapes[body];
-        bool affected = held == index;
-        if (held < NumShapes && Shapes[held].Kind == ShapeCompound)
-            for (uint32_t child = 0; child < Shapes[held].VertexCount; ++child) affected |= Child(held, child) == index;
-        if (affected) Wake(body);
-    }
+    for (Index body = 0; body < NumBodies; ++body)
+        if (Alive(body)) {
+            const Index held = BodyShapes[body];
+            bool affected = held == index;
+            if (held < NumShapes && Shapes[held].Kind == ShapeCompound)
+                for (uint32_t child = 0; child < Shapes[held].VertexCount; ++child) affected |= Child(held, child) == index;
+            if (affected) Wake(body);
+        }
     return true;
 }
 
@@ -1227,7 +1228,6 @@ void World::OnStepped(float delta_time, const StepSnapshot &snapshot) {
     ReclaimBodies();
 }
 
-
 std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const SweptMesh> input, double margin, uint32_t capacity) const {
     if (!std::isfinite(margin) || margin < 0 || !capacity)
         throw std::invalid_argument("Invalid swept geometry margin or capacity");
@@ -1238,7 +1238,10 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
         std::vector<SweptBounds> Triangles, Nodes;
     };
     const auto merge = [](SweptBounds a, const SweptBounds &b) {
-        for (int k = 0; k < 3; ++k) { a.Low[k] = std::min(a.Low[k], b.Low[k]); a.High[k] = std::max(a.High[k], b.High[k]); }
+        for (int k = 0; k < 3; ++k) {
+            a.Low[k] = std::min(a.Low[k], b.Low[k]);
+            a.High[k] = std::max(a.High[k], b.High[k]);
+        }
         return a;
     };
     const auto overlaps = [margin](const SweptBounds &a, const SweptBounds &b) {
@@ -1263,17 +1266,22 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
                 for (int k = 0; k < 3; ++k) centers[i][k] = std::midpoint(bounds[i].Low[k], bounds[i].High[k]);
             }
         };
-        gather(a, ta, av, ac); gather(b, tb, bv, bc);
-        for (int i = 0; i < 3; ++i) for (int k = 0; k < 3; ++k) {
-            ae[i][k] = ac[(i + 1) % 3][k] - ac[i][k];
-            be[i][k] = bc[(i + 1) % 3][k] - bc[i][k];
-        }
+        gather(a, ta, av, ac);
+        gather(b, tb, bv, bc);
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 3; ++k) {
+                ae[i][k] = ac[(i + 1) % 3][k] - ac[i][k];
+                be[i][k] = bc[(i + 1) % 3][k] - bc[i][k];
+            }
         const auto cross = [](D3 x, D3 y) -> D3 {
-            return {x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]};
+            return {x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]};
         };
         const auto separated = [&](D3 axis) {
             double maximum = 0;
-            for (double x : axis) { if (!std::isfinite(x)) return false; maximum = std::max(maximum, std::abs(x)); }
+            for (double x : axis) {
+                if (!std::isfinite(x)) return false;
+                maximum = std::max(maximum, std::abs(x));
+            }
             if (!(maximum > 0)) return false;
             for (double &x : axis) x /= maximum;
             const double norm = std::hypot(axis[0], axis[1], axis[2]);
@@ -1282,29 +1290,31 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
                 for (const auto &v : vertices) {
                     double low = 0, high = 0, magnitude = 0;
                     for (int k = 0; k < 3; ++k) {
-                        const double x = axis[k]*v.Low[k], y = axis[k]*v.High[k];
-                        low += std::min(x, y); high += std::max(x, y);
+                        const double x = axis[k] * v.Low[k], y = axis[k] * v.High[k];
+                        low += std::min(x, y);
+                        high += std::max(x, y);
                         magnitude += std::max(std::abs(x), std::abs(y));
                     }
-                    const double error = 32*std::numeric_limits<double>::epsilon()*magnitude +
-                        16*std::numeric_limits<double>::denorm_min();
+                    const double error = 32 * std::numeric_limits<double>::epsilon() * magnitude +
+                        16 * std::numeric_limits<double>::denorm_min();
                     if (!std::isfinite(low) || !std::isfinite(high) || !std::isfinite(error))
                         return std::array<double, 2>{-INFINITY, INFINITY};
-                    range[0] = std::min(range[0], std::nextafter(low-error, -INFINITY));
-                    range[1] = std::max(range[1], std::nextafter(high+error, INFINITY));
+                    range[0] = std::min(range[0], std::nextafter(low - error, -INFINITY));
+                    range[1] = std::max(range[1], std::nextafter(high + error, INFINITY));
                 }
                 return range;
             };
             const auto pa = project(av), pb = project(bv);
-            const double reach = std::nextafter(margin*norm*(1+8*std::numeric_limits<double>::epsilon()), INFINITY);
-            return pa[0] > std::nextafter(pb[1]+reach, INFINITY) || pb[0] > std::nextafter(pa[1]+reach, INFINITY);
+            const double reach = std::nextafter(margin * norm * (1 + 8 * std::numeric_limits<double>::epsilon()), INFINITY);
+            return pa[0] > std::nextafter(pb[1] + reach, INFINITY) || pb[0] > std::nextafter(pa[1] + reach, INFINITY);
         };
         const D3 an = cross(ae[0], ae[1]), bn = cross(be[0], be[1]);
         if (separated(an) || separated(bn)) return true;
         for (int i = 0; i < 3; ++i) {
             if (separated(cross(an, ae[i])) || separated(cross(an, be[i])) ||
                 separated(cross(bn, ae[i])) || separated(cross(bn, be[i]))) return true;
-            for (int j = 0; j < 3; ++j) if (separated(cross(ae[i], be[j]))) return true;
+            for (int j = 0; j < 3; ++j)
+                if (separated(cross(ae[i], be[j]))) return true;
         }
         return false;
     };
@@ -1344,7 +1354,8 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
                     if (!std::isfinite(bound.Low[k]) || !std::isfinite(bound.High[k]) || bound.Low[k] > bound.High[k])
                         throw std::invalid_argument("Invalid swept vertex bounds");
             Mesh mesh{&request, &shape, ResolveFilter(shape, inherited), {}, {}};
-            mesh.Triangles.resize(shape.TriangleCount); mesh.Nodes.resize(shape.NodeCount);
+            mesh.Triangles.resize(shape.TriangleCount);
+            mesh.Nodes.resize(shape.NodeCount);
             for (uint32_t t = 0; t < shape.TriangleCount; ++t) {
                 const auto &triangle = Triangles[shape.FirstTriangle + t];
                 bool first = true;
@@ -1352,7 +1363,8 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
                     if (corner < shape.FirstVertex || uint64_t(corner) - shape.FirstVertex >= shape.VertexCount)
                         throw std::invalid_argument("Invalid swept mesh triangle");
                     const auto &bound = request.Vertices[corner - shape.FirstVertex];
-                    mesh.Triangles[t] = first ? bound : merge(mesh.Triangles[t], bound); first = false;
+                    mesh.Triangles[t] = first ? bound : merge(mesh.Triangles[t], bound);
+                    first = false;
                 }
             }
             std::vector<uint8_t> covered(shape.TriangleCount);
@@ -1381,29 +1393,35 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
     }
     if (!std::ranges::all_of(used, [](bool x) { return x; })) throw std::invalid_argument("Unknown or excluded swept mesh registration");
     std::vector<SweptTrianglePair> result;
-    for (std::size_t a = 0; a < meshes.size(); ++a) for (std::size_t b = a + 1; b < meshes.size(); ++b) {
-        const auto &ma = meshes[a], &mb = meshes[b];
-        const Index ia = ma.Input->Body.Slot, ib = mb.Input->Body.Slot;
-        if (ia == ib || !SharesScope(Filters[ia], Filters[ib]) || !Allows(ma.Mask, mb.Mask) ||
-            (!(Moves(Masses[ia]) || Filters[ia].GeometryActive) && !(Moves(Masses[ib]) || Filters[ib].GeometryActive))) continue;
-        bool jointed = false;
-        for (uint32_t j = Jointed[ia]; j < Jointed[ia + 1]; ++j) jointed |= Jointed[j] == ib;
-        if (jointed) continue;
-        const auto walk = [&](auto &&self, uint32_t na, uint32_t nb) -> void {
-            if (!overlaps(ma.Nodes[na], mb.Nodes[nb])) return;
-            const auto &an = BvhNodes[ma.Asset->RootNode + na], &bn = BvhNodes[mb.Asset->RootNode + nb];
-            if (an.Count && bn.Count) {
-                for (uint32_t ta = an.First; ta < an.First + an.Count; ++ta)
-                    for (uint32_t tb = bn.First; tb < bn.First + bn.Count; ++tb) if (overlaps(ma.Triangles[ta], mb.Triangles[tb]) && !separated_triangles(ma, ta, mb, tb)) {
-                        if (result.size() == capacity) throw std::overflow_error("Swept triangle pair capacity exceeded");
-                        result.push_back({ma.Input->Body, mb.Input->Body, ma.Input->Shape, mb.Input->Shape,
-                            ma.Input->Child, mb.Input->Child, ma.Asset->FirstTriangle + ta, mb.Asset->FirstTriangle + tb});
-                    }
-            } else if (!an.Count) { self(self, na + 1, nb); self(self, an.First, nb); }
-            else { self(self, na, nb + 1); self(self, na, bn.First); }
-        };
-        walk(walk, 0, 0);
-    }
+    for (std::size_t a = 0; a < meshes.size(); ++a)
+        for (std::size_t b = a + 1; b < meshes.size(); ++b) {
+            const auto &ma = meshes[a], &mb = meshes[b];
+            const Index ia = ma.Input->Body.Slot, ib = mb.Input->Body.Slot;
+            if (ia == ib || !SharesScope(Filters[ia], Filters[ib]) || !Allows(ma.Mask, mb.Mask) ||
+                (!(Moves(Masses[ia]) || Filters[ia].GeometryActive) && !(Moves(Masses[ib]) || Filters[ib].GeometryActive))) continue;
+            bool jointed = false;
+            for (uint32_t j = Jointed[ia]; j < Jointed[ia + 1]; ++j) jointed |= Jointed[j] == ib;
+            if (jointed) continue;
+            const auto walk = [&](auto &&self, uint32_t na, uint32_t nb) -> void {
+                if (!overlaps(ma.Nodes[na], mb.Nodes[nb])) return;
+                const auto &an = BvhNodes[ma.Asset->RootNode + na], &bn = BvhNodes[mb.Asset->RootNode + nb];
+                if (an.Count && bn.Count) {
+                    for (uint32_t ta = an.First; ta < an.First + an.Count; ++ta)
+                        for (uint32_t tb = bn.First; tb < bn.First + bn.Count; ++tb)
+                            if (overlaps(ma.Triangles[ta], mb.Triangles[tb]) && !separated_triangles(ma, ta, mb, tb)) {
+                                if (result.size() == capacity) throw std::overflow_error("Swept triangle pair capacity exceeded");
+                                result.push_back({ma.Input->Body, mb.Input->Body, ma.Input->Shape, mb.Input->Shape, ma.Input->Child, mb.Input->Child, ma.Asset->FirstTriangle + ta, mb.Asset->FirstTriangle + tb});
+                            }
+                } else if (!an.Count) {
+                    self(self, na + 1, nb);
+                    self(self, an.First, nb);
+                } else {
+                    self(self, na, nb + 1);
+                    self(self, na, bn.First);
+                }
+            };
+            walk(walk, 0, 0);
+        }
     return result;
 }
 
