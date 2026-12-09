@@ -128,12 +128,12 @@ TEST_CASE_FIXTURE(OneWorld, "world: retirement preserves joint topology and reus
             for (const auto [owner, partner] : {std::pair{joint.BodyA, joint.BodyB}, std::pair{joint.BodyB, joint.BodyA}})
                 if (owner == body) {
                     incident.push_back(index);
-                    if (joint.Suppresses) suppressed.push_back(partner);
+                    if (joint.Suppresses) suppressed.append_range(std::array{partner, NoIndex, NoIndex});
                 }
         }
         const auto run = [body](const auto &links) { return links.All().subspan(links[body], links[body + 1] - links[body]); };
         CHECK(std::ranges::equal(run(world.JointIncidence), incident));
-        CHECK(std::ranges::equal(run(world.Jointed), suppressed));
+        CHECK(std::ranges::equal(run(world.Excluded), suppressed));
     }
     const auto retired = world.IdOf(hub);
     world.ResetDynamics();

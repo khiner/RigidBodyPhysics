@@ -243,7 +243,7 @@ void Solver::PrepareQueries(World &world, uint32_t collider_features) {
     }
     QueryInputSpec spec{};
     const uint32_t bodies = world.BodyCount();
-    const uint64_t bytes[]{uint64_t(bodies) * sizeof(Pose), uint64_t(bodies) * sizeof(Velocity), uint64_t(bodies) * sizeof(BodyMass), uint64_t(bodies) * sizeof(Index), uint64_t(world.ShapeCount()) * sizeof(Shape), uint64_t(bodies) * sizeof(Material), uint64_t(bodies) * sizeof(Filter), uint64_t(world.Jointed.Capacity) * sizeof(Index), uint64_t(world.ShapeVertices.Capacity) * sizeof(float3), uint64_t(world.HullFaces.Capacity) * sizeof(HullFace), uint64_t(world.Triangles.Capacity) * sizeof(Triangle), uint64_t(world.BvhNodes.Capacity) * sizeof(BvhNode), uint64_t(world.CompoundChildren.Capacity) * sizeof(Index), sizeof(StepParams), uint64_t(bodies) * sizeof(uint32_t), uint64_t(bodies) * ContactsPerBody * 8 * sizeof(uint32_t)};
+    const uint64_t bytes[]{uint64_t(bodies) * sizeof(Pose), uint64_t(bodies) * sizeof(Velocity), uint64_t(bodies) * sizeof(BodyMass), uint64_t(bodies) * sizeof(Index), uint64_t(world.ShapeCount()) * sizeof(Shape), uint64_t(bodies) * sizeof(Material), uint64_t(bodies) * sizeof(Filter), uint64_t(world.Excluded.Capacity) * sizeof(Index), uint64_t(world.ShapeVertices.Capacity) * sizeof(float3), uint64_t(world.HullFaces.Capacity) * sizeof(HullFace), uint64_t(world.Triangles.Capacity) * sizeof(Triangle), uint64_t(world.BvhNodes.Capacity) * sizeof(BvhNode), uint64_t(world.CompoundChildren.Capacity) * sizeof(Index), sizeof(StepParams), uint64_t(bodies) * sizeof(uint32_t), uint64_t(bodies) * ContactsPerBody * 8 * sizeof(uint32_t)};
     uint64_t words = 0;
     for (uint32_t at = 0; at < 16; ++at) {
         if (bytes[at] / 4 > UINT32_MAX - words) throw std::length_error("query input snapshot is too large");
@@ -506,7 +506,7 @@ Solver::GeometryEpoch Solver::PrepareGeometryEpoch(const World &world, const Ste
     retain(15, world.CompoundChildren);
     retain(17, world.Incoming);
     retain(18, world.IncomingSlots);
-    retain(20, world.Jointed);
+    retain(20, world.Excluded);
     retain(21, world.Quiet);
     retain(22, world.RestPoses);
     retain(23, world.NextQuiet);
@@ -529,7 +529,7 @@ Solver::GeometryEpoch Solver::PrepareGeometryEpoch(const World &world, const Ste
         header = {};
         header.Bytes = QueryScratchBytes;
         QueryInputSpec spec{};
-        const uint64_t bytes[]{uint64_t(bodies) * sizeof(Pose), uint64_t(bodies) * sizeof(Velocity), uint64_t(bodies) * sizeof(BodyMass), uint64_t(bodies) * sizeof(Index), uint64_t(world.ShapeCount()) * sizeof(Shape), uint64_t(bodies) * sizeof(Material), uint64_t(bodies) * sizeof(Filter), uint64_t(world.Jointed.Capacity) * sizeof(Index), uint64_t(world.ShapeVertices.Capacity) * sizeof(float3), uint64_t(world.HullFaces.Capacity) * sizeof(HullFace), uint64_t(world.Triangles.Capacity) * sizeof(Triangle), uint64_t(world.BvhNodes.Capacity) * sizeof(BvhNode), uint64_t(world.CompoundChildren.Capacity) * sizeof(Index), sizeof(StepParams), uint64_t(bodies) * sizeof(uint32_t), uint64_t(bodies) * ContactsPerBody * 8 * sizeof(uint32_t)};
+        const uint64_t bytes[]{uint64_t(bodies) * sizeof(Pose), uint64_t(bodies) * sizeof(Velocity), uint64_t(bodies) * sizeof(BodyMass), uint64_t(bodies) * sizeof(Index), uint64_t(world.ShapeCount()) * sizeof(Shape), uint64_t(bodies) * sizeof(Material), uint64_t(bodies) * sizeof(Filter), uint64_t(world.Excluded.Capacity) * sizeof(Index), uint64_t(world.ShapeVertices.Capacity) * sizeof(float3), uint64_t(world.HullFaces.Capacity) * sizeof(HullFace), uint64_t(world.Triangles.Capacity) * sizeof(Triangle), uint64_t(world.BvhNodes.Capacity) * sizeof(BvhNode), uint64_t(world.CompoundChildren.Capacity) * sizeof(Index), sizeof(StepParams), uint64_t(bodies) * sizeof(uint32_t), uint64_t(bodies) * ContactsPerBody * 8 * sizeof(uint32_t)};
         uint64_t words = 0;
         for (uint32_t i = 0; i < 16; ++i) {
             if (bytes[i] / 4 > UINT32_MAX - words) throw std::length_error("Geometry epoch query snapshot overflow");
@@ -783,7 +783,7 @@ void Solver::Bind(World &world, uint32_t parameter) {
         world.Incoming.Address(),
         world.IncomingSlots.Address(),
         world.Filters.Address(),
-        world.Jointed.Address(),
+        world.Excluded.Address(),
         world.Quiet.Address(),
         world.RestPoses.Address(),
         world.NextQuiet.Address(),
@@ -1183,7 +1183,7 @@ void Solver::Encode(MTL4::ComputeCommandEncoder *encoder, const Recording &recor
             .incoming = world.Incoming.Address(),
             .incoming_slots = world.IncomingSlots.Address(),
             .filters = world.Filters.Address(),
-            .jointed_to = world.Jointed.Address(),
+            .excluded = world.Excluded.Address(),
             .joint_incidence = world.JointIncidence.Address(),
             .quiet = world.Quiet.Address(),
             .rest = world.RestPoses.Address(),
@@ -1322,7 +1322,7 @@ void Solver::Encode(MTL4::ComputeCommandEncoder *encoder, const Recording &recor
     if (!recording.Snapshot || OutputFlags[0].Sensors) Dispatch(encoder, FinishWakingPass, bodies);
 
     if (OutputFlags[0].Sensors) {
-        Table->setAddress(world.Jointed.Address(), 20);
+        Table->setAddress(world.Excluded.Address(), 20);
         Table->setAddress(world.SensorContacts.Address(), 5);
         Table->setAddress(world.SensorRefusals.Address(), 26);
         Table->setAddress(world.Materials.Address(), 10);

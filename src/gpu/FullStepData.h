@@ -53,7 +53,7 @@ struct FullStepData {
     GPU_ADDRESS(Filter)
     filters;
     GPU_ADDRESS(Index)
-    jointed_to;
+    excluded;
     GPU_ADDRESS(uint)
     joint_incidence;
     GPU_ADDRESS(uint)

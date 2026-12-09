@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <numeric>
@@ -314,7 +315,8 @@ World::World(const mtl::Context &context, WorldLimits limits) {
     make_buffer(Materials, limits.Bodies);
     make_buffer(CompoundChildren, limits.CompoundChildren);
     make_buffer(Filters, limits.Bodies);
-    make_buffer(Jointed, limits.Bodies + 1 + 2 * limits.Joints);
+    make_buffer(Excluded, limits.Bodies + 1 + 6 * (limits.Joints + limits.ExcludedPairs));
+    PairLimit = limits.ExcludedPairs;
     make_buffer(JointIncidence, limits.Bodies + 1 + 2 * limits.Joints);
     make_buffer(Bounds, limits.Bodies);
     make_buffer(BoundsReductions, RadixBlocks(limits.Bodies) + 1);
@@ -339,7 +341,7 @@ World::World(const mtl::Context &context, WorldLimits limits) {
     make_buffer(ContactRefusals, limits.Bodies);
     make_buffer(Joints, limits.Joints);
 
-    std::ranges::fill(Jointed.All().first(limits.Bodies + 1), limits.Bodies + 1);
+    std::ranges::fill(Excluded.All().first(limits.Bodies + 1), limits.Bodies + 1);
     std::ranges::fill(JointIncidence.All().first(limits.Bodies + 1), limits.Bodies + 1);
 
     for (auto *buffer : {&BodyShapes, &IncomingSlots}) std::ranges::fill(buffer->All(), NoIndex);
@@ -908,7 +910,7 @@ Index World::AddBody(const BodyDesc &desc) {
     Materials[index] = desc.Surface.value_or(Material{desc.Friction, desc.Friction, desc.Restitution, CombineGeometricMean, CombineMaximum});
     Filters[index] = {.Layer = desc.Layer, .Collides = desc.CollidesWith, .Sensor = desc.Sensor, .GeometryActive = desc.GeometryActive, .Scope = desc.Scope};
     if (index + 1 == NumBodies) {
-        Jointed[index + 1] = Jointed[index];
+        Excluded[index + 1] = Excluded[index];
         JointIncidence[index + 1] = JointIncidence[index];
     }
 
@@ -980,7 +982,7 @@ Index World::AddJoint(const JointDesc &desc) {
     Joints[index] = *joint;
     LiveJoints[index] = 1;
     EngageJoint(index);
-    RebuildJointed();
+    RebuildExcluded();
     return index;
 }
 
@@ -994,7 +996,7 @@ bool World::SetJoint(Index index, const JointDesc &desc) {
     Quiet[current.BodyA] = Quiet[current.BodyB] = Quiet[desc.BodyA] = Quiet[desc.BodyB] = 0;
     current = *joint;
     EngageJoint(index);
-    if (topology_changed || current.Active != was_active) RebuildJointed();
+    if (topology_changed || current.Active != was_active) RebuildExcluded();
     return true;
 }
 
@@ -1008,7 +1010,7 @@ bool World::SetBodyScope(Index body, uint64_t scope) {
         const Joint &held = Joints[joint];
         if (LiveJoints[joint] && (held.BodyA == body || held.BodyB == body)) changed |= EngageJoint(joint);
     }
-    if (changed) RebuildJointed();
+    if (changed) RebuildExcluded();
     return true;
 }
 
@@ -1023,32 +1025,64 @@ bool World::EngageJoint(Index index) {
     return true;
 }
 
-void World::RebuildJointed() {
+void World::RebuildExcluded() {
     TrimTail(NumJoints, FreeJoints, [this](Index at) { return LiveJoints[at] != 0; });
-    std::vector<Index> cursor(NumBodies, 0);
-    for (const bool suppressing : {false, true}) {
-        auto &links = suppressing ? Jointed : JointIncidence;
-        std::ranges::fill(cursor, 0);
-        for (Index i = 0; i < NumJoints; ++i) {
-            const Joint &joint = Joints[i];
-            if (!joint.Active || (suppressing && !joint.Suppresses)) continue;
-            ++cursor[joint.BodyA];
-            ++cursor[joint.BodyB];
-        }
+    // Lays out each body's entries after the body offsets, calling `entries` once to count them and once to write them.
+    const auto layout = [this](mtl::Buffer<Index> &links, auto &&entries) {
+        std::vector<Index> cursor(NumBodies, 0);
+        entries([&](Index body, auto... entry) { cursor[body] += sizeof...(entry); });
         Index end = Poses.Capacity + 1;
         for (Index body = 0; body < NumBodies; ++body) {
             links[body] = end;
-            end += cursor[body];
-            cursor[body] = links[body];
+            end += std::exchange(cursor[body], links[body]);
         }
         links[NumBodies] = end;
+        entries([&](Index body, auto... entry) { ((links[cursor[body]++] = entry), ...); });
+    };
+    // Each body's joints.
+    layout(JointIncidence, [this](auto &&add) {
         for (Index i = 0; i < NumJoints; ++i) {
-            const Joint &joint = Joints[i];
-            if (!joint.Active || (suppressing && !joint.Suppresses)) continue;
-            links[cursor[joint.BodyA]++] = suppressing ? joint.BodyB : i;
-            links[cursor[joint.BodyB]++] = suppressing ? joint.BodyA : i;
+            if (!Joints[i].Active) continue;
+            add(Joints[i].BodyA, i);
+            add(Joints[i].BodyB, i);
         }
+    });
+    // Each body's exclusions as `ExcludesLeaves` reads them: the partner, the body's leaf and the partner's leaf.
+    layout(Excluded, [this](auto &&add) {
+        const auto exclude = [&](ExclusionSide a, ExclusionSide b) {
+            add(a.Body, b.Body, a.Leaf, b.Leaf);
+            add(b.Body, a.Body, b.Leaf, a.Leaf);
+        };
+        for (Index i = 0; i < NumJoints; ++i) {
+            if (Joints[i].Active && Joints[i].Suppresses) exclude({Joints[i].BodyA}, {Joints[i].BodyB});
+        }
+        for (const auto [a, b] : Pairs) exclude(a, b);
+    });
+}
+
+bool World::SetExcludedPairs(std::span<const ExcludedPair> pairs) {
+    std::vector<ExcludedPair> next;
+    next.reserve(pairs.size());
+    for (const auto [a, b] : pairs) {
+        if (a.Body == b.Body || !Alive(a.Body) || !Alive(b.Body)) return false;
+        next.push_back(b < a ? ExcludedPair{b, a} : ExcludedPair{a, b});
     }
+    std::ranges::sort(next);
+    next.erase(std::ranges::unique(next).begin(), next.end());
+    if (next.size() > PairLimit) {
+        ++Overflow.ExcludedPairs;
+        return false;
+    }
+    if (next == Pairs) return true;
+    std::vector<ExcludedPair> changed;
+    std::ranges::set_symmetric_difference(Pairs, next, std::back_inserter(changed));
+    Pairs = std::move(next);
+    RebuildExcluded();
+    for (const auto [a, b] : changed) {
+        Wake(a.Body);
+        Wake(b.Body);
+    }
+    return true;
 }
 
 bool World::RemoveBody(Index body) {
@@ -1075,7 +1109,7 @@ void World::RemoveBodies(std::span<const Index> bodies) {
         const Joint &held = Joints[joint];
         if (LiveJoints[joint] && (removed[held.BodyA] || removed[held.BodyB])) removed_joints |= RetireJoint(joint);
     }
-    if (removed_joints) RebuildJointed();
+    if (std::erase_if(Pairs, [&](const auto &pair) { return removed[pair[0].Body] || removed[pair[1].Body]; }) > 0 || removed_joints) RebuildExcluded();
     EndContacts(removed, live);
     for (const Index body : live) {
         DropWeld(body);
@@ -1101,7 +1135,7 @@ bool World::RetireJoint(Index joint) {
 
 bool World::RemoveJoint(Index joint) {
     if (!RetireJoint(joint)) return false;
-    RebuildJointed();
+    RebuildExcluded();
     return true;
 }
 
@@ -1399,9 +1433,7 @@ std::vector<SweptTrianglePair> World::CollectSweptTriangles(std::span<const Swep
             const Index ia = ma.Input->Body.Slot, ib = mb.Input->Body.Slot;
             if (ia == ib || !SharesScope(Filters[ia], Filters[ib]) || !Allows(ma.Mask, mb.Mask) ||
                 (!(Moves(Masses[ia]) || Filters[ia].GeometryActive) && !(Moves(Masses[ib]) || Filters[ib].GeometryActive))) continue;
-            bool jointed = false;
-            for (uint32_t j = Jointed[ia]; j < Jointed[ia + 1]; ++j) jointed |= Jointed[j] == ib;
-            if (jointed) continue;
+            if (ExcludesLeaves(Excluded.All(), ia, ma.Input->Child == NoIndex ? 0 : ma.Input->Child, ib, mb.Input->Child == NoIndex ? 0 : mb.Input->Child)) continue;
             const auto walk = [&](auto &&self, uint32_t na, uint32_t nb) -> void {
                 if (!overlaps(ma.Nodes[na], mb.Nodes[nb])) return;
                 const auto &an = BvhNodes[ma.Asset->RootNode + na], &bn = BvhNodes[mb.Asset->RootNode + nb];

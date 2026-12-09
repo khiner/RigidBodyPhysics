@@ -1760,6 +1760,26 @@ TEST_CASE_FIXTURE(OnDevice, "world: contact retirement and slot reuse preserve i
         for (const auto &contact : Slots(world, hub))
             if (contact.Active) CHECK(contact.BodyB == last);
     }
+    SUBCASE("an excluded pair of a body or one leaf never collides until the pairs change or one of its bodies leaves") {
+        World world{context};
+        Shape left = UnitBox, right = UnitBox;
+        left.Local = At(float3{-2, 0, 0});
+        right.Local = At(float3{2, 0, 0});
+        const auto shelf = world.AddBody({.Pose = At(float3{0, Half, 0}), .Shape = world.AddCompound(std::vector<Index>{world.AddShape(left), world.AddShape(right)}), .Density = 0});
+        const auto box = world.AddShape(UnitBox);
+        const auto falling = world.AddBody({.Pose = At(float3{-2, Half + 1, 0}), .Shape = box});
+        const auto resting = world.AddBody({.Pose = At(float3{2, Half + 1, 0}), .Shape = box});
+        CHECK(!world.SetExcludedPairs(std::vector{ExcludedPair{ExclusionSide{shelf, 0}, ExclusionSide{shelf, 1}}}));
+        REQUIRE(world.SetExcludedPairs(std::vector{ExcludedPair{ExclusionSide{shelf, 0}, ExclusionSide{falling}}, ExcludedPair{ExclusionSide{resting}, ExclusionSide{shelf, 0}}}));
+        Run(solver, world, 60);
+        CHECK(world.Poses[falling].Position.y < Half);
+        CHECK(world.Poses[resting].Position.y == doctest::Approx(Half + 1).epsilon(0.01));
+        REQUIRE(world.SetExcludedPairs(std::vector{ExcludedPair{ExclusionSide{resting}, ExclusionSide{shelf}}}));
+        Run(solver, world, 60);
+        CHECK(world.Poses[resting].Position.y < Half);
+        REQUIRE(world.RemoveBody(resting));
+        CHECK(world.ExcludedPairs().empty());
+    }
     SUBCASE("a retired joint stops holding, and lets its bodies collide again") {
         World world{context};
         const StepSettings settings{.Gravity = {0, 0, 0}};
@@ -1775,8 +1795,8 @@ TEST_CASE_FIXTURE(OnDevice, "world: contact retirement and slot reuse preserve i
             REQUIRE(world.RemoveJoint(joint));
             CHECK(!world.RemoveJoint(joint));
             CHECK(world.JointCount() == 0);
-            CHECK(world.Jointed[hanging] == world.Jointed[hanging + 1]);
-            CHECK(world.Jointed[anchor] == world.Jointed[anchor + 1]);
+            CHECK(world.Excluded[hanging] == world.Excluded[hanging + 1]);
+            CHECK(world.Excluded[anchor] == world.Excluded[anchor + 1]);
             Run(solver, world, 200, settings);
             CHECK(world.Poses[hanging].Position.x > 1 - MaxPenetration);
         }
@@ -1784,7 +1804,7 @@ TEST_CASE_FIXTURE(OnDevice, "world: contact retirement and slot reuse preserve i
         SUBCASE("or with the body it held") {
             REQUIRE(world.RemoveBody(hanging));
             CHECK(world.JointCount() == 0);
-            CHECK(world.Jointed[anchor] == world.Jointed[anchor + 1]);
+            CHECK(world.Excluded[anchor] == world.Excluded[anchor + 1]);
         }
     }
     SUBCASE("incoming lists match retained solid contacts through sensors and body reuse") {

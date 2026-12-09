@@ -1972,7 +1972,7 @@ kernel void CheckQueryInputs(
     device const uint *masses [[buffer(4)]], device const Contact *contacts [[buffer(5)]], device const uint *body_shapes [[buffer(6)]],
     constant StepParams &p [[buffer(7)]], device const uint *shapes [[buffer(8)]], constant QueryInputSpec &spec [[buffer(9)]],
     device const uint *materials [[buffer(10)]], device uint *pool [[buffer(11)]], device const uint *children [[buffer(15)]],
-    device uint *snapshot [[buffer(18)]], device const uint *filters [[buffer(19)]], device const uint *jointed [[buffer(20)]],
+    device uint *snapshot [[buffer(18)]], device const uint *filters [[buffer(19)]], device const uint *excluded [[buffer(20)]],
     device const uint *quiet [[buffer(21)]], device const uint *vertices [[buffer(27)]], device const uint *triangles [[buffer(28)]],
     device const uint *nodes [[buffer(29)]], device const uint *faces [[buffer(30)]],
     uint id [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]]
@@ -1994,7 +1994,7 @@ kernel void CheckQueryInputs(
             case 4: value = shapes[at]; break;
             case 5: value = materials[at]; break;
             case 6: value = filters[at]; break;
-            case 7: value = jointed[at]; break;
+            case 7: value = excluded[at]; break;
             case 8: value = vertices[at]; break;
             case 9: value = faces[at]; break;
             case 10: value = triangles[at]; break;
@@ -2714,7 +2714,7 @@ kernel void CollectContacts(
     device const Shape *shapes [[buffer(8)]], device const Material *materials [[buffer(10)]],
     device const Index *compound_children [[buffer(15)]],
     device const Velocity *velocities [[buffer(3)]],
-    device const Filter *filters [[buffer(19)]], device const Index *jointed_to [[buffer(20)]],
+    device const Filter *filters [[buffer(19)]], device const Index *excluded [[buffer(20)]],
     device GeometryContact *geometry_contacts [[buffer(12)]], device atomic_uint *geometry_count [[buffer(16)]],
     device ContactEvent *contact_events [[buffer(24)]], device uint *contact_event_counts [[buffer(25)]],
     device uint *contact_refusals [[buffer(26)]], device const float3 *hull_vertices [[buffer(27)]],
@@ -2945,9 +2945,7 @@ kernel void CollectContacts(
 
             const Filter theirs = filters[other];
             if (!SharesScope(own_filter, theirs) || !Allows(leaf_filter, theirs.Aggregate)) continue;
-            bool jointed = false;
-            for (uint i = jointed_to[body]; i < jointed_to[body + 1] && !jointed; ++i) jointed = jointed_to[i] == other;
-            if (jointed) continue;
+            if (ExcludesLeaves(excluded, body, own_leaf, other, NoIndex)) continue;
 
             const Shape other_body_shape = shapes[other_shape];
             if ((MESH_SHAPES && shape.Kind == ShapeMesh) && other_body_shape.Kind != ShapePlane && (!MESH_PAIRS || (!MESH_SHAPES || other_body_shape.Kind != ShapeMesh)) && other_body_shape.Kind != ShapeCompound) continue;
@@ -2970,7 +2968,7 @@ kernel void CollectContacts(
                 Shape target = shapes[other_body_shape.Kind == ShapeCompound ? ChildOf(other_body_shape, target_leaf, compound_children) : other_shape];
                 if ((MESH_SHAPES && shape.Kind == ShapeMesh) && target.Kind != ShapePlane && (!MESH_PAIRS || (!MESH_SHAPES || target.Kind != ShapeMesh))) continue;
                 if (other_body_shape.Kind == ShapeCompound) target.Local = ComposePose(other_body_shape.Local, target.Local);
-                if (!Allows(leaf_filter, ResolveFilter(target, ResolveFilter(other_body_shape, {theirs.Layer, theirs.Collides})))) continue;
+                if (!Allows(leaf_filter, ResolveFilter(target, ResolveFilter(other_body_shape, {theirs.Layer, theirs.Collides}))) || ExcludesLeaves(excluded, body, own_leaf, other, target_leaf)) continue;
                 if (theirs.Mixed && InternalFaces(target) != 0) target.FirstTriangle = 0;
                 const bool mesh_pair = MESH_PAIRS && (MESH_SHAPES && shape.Kind == ShapeMesh) && (MESH_SHAPES && target.Kind == ShapeMesh);
                 if (ConvexLeaf(target.Kind) || mesh_pair) {

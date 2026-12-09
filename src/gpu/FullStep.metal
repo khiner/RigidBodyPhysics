@@ -22,7 +22,7 @@ kernel void FullStep(constant FullStepData &s [[buffer(0)]], uint tid [[thread_i
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     for (uint body = wave; body < p.BodyCount; body += waves) {
-        solid::CollectContacts(s.islands, s.contacts, s.poses, s.masses, s.body_shapes, s.shapes, s.materials, s.compound_children, s.velocities, s.filters, s.jointed_to, reinterpret_cast<device GeometryContact *>(s.contacts), reinterpret_cast<device atomic_uint *>(s.islands), s.contact_events, s.contact_event_counts, s.contact_refusals, s.hull_vertices, s.mesh_triangles, s.bvh_nodes, s.hull_faces, s.quiet, s.nodes, s.incoming, p, body, lane, &geometries[wave], history[wave], measure_cached[wave]);
+        solid::CollectContacts(s.islands, s.contacts, s.poses, s.masses, s.body_shapes, s.shapes, s.materials, s.compound_children, s.velocities, s.filters, s.excluded, reinterpret_cast<device GeometryContact *>(s.contacts), reinterpret_cast<device atomic_uint *>(s.islands), s.contact_events, s.contact_event_counts, s.contact_refusals, s.hull_vertices, s.mesh_triangles, s.bvh_nodes, s.hull_faces, s.quiet, s.nodes, s.incoming, p, body, lane, &geometries[wave], history[wave], measure_cached[wave]);
         simdgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
@@ -89,7 +89,7 @@ kernel void FullStep(constant FullStepData &s [[buffer(0)]], uint tid [[thread_i
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
         for (uint body = wave; body < p.BodyCount; body += waves) {
-            sensor::CollectContacts(s.islands, s.sensors, s.poses, s.masses, s.body_shapes, s.shapes, s.materials, s.compound_children, s.velocities, s.filters, s.jointed_to, reinterpret_cast<device GeometryContact *>(s.sensors), reinterpret_cast<device atomic_uint *>(s.islands), s.contact_events, s.contact_event_counts, s.sensor_refusals, s.hull_vertices, s.mesh_triangles, s.bvh_nodes, s.hull_faces, s.quiet, s.nodes, s.incoming, p, body, lane, &geometries[wave], history[wave], measure_cached[wave]);
+            sensor::CollectContacts(s.islands, s.sensors, s.poses, s.masses, s.body_shapes, s.shapes, s.materials, s.compound_children, s.velocities, s.filters, s.excluded, reinterpret_cast<device GeometryContact *>(s.sensors), reinterpret_cast<device atomic_uint *>(s.islands), s.contact_events, s.contact_event_counts, s.sensor_refusals, s.hull_vertices, s.mesh_triangles, s.bvh_nodes, s.hull_faces, s.quiet, s.nodes, s.incoming, p, body, lane, &geometries[wave], history[wave], measure_cached[wave]);
             simdgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);

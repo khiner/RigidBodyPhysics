@@ -22,6 +22,7 @@ struct WorldLimits {
     uint32_t Bodies = 4096;
     uint32_t Shapes = 4096;
     uint32_t Joints = 4096;
+    uint32_t ExcludedPairs = 4096;
     uint32_t ShapeVertices = 65536;
     uint32_t HullFaces = 16384;
     uint32_t Triangles = 65536;
@@ -116,6 +117,14 @@ struct BodyId {
 struct SweptBounds {
     std::array<double, 3> Low{}, High{};
 };
+// One side of an excluded pair: a body, and one leaf of its compound shape or NoIndex for every leaf.
+// A body whose shape is not a compound has the one leaf 0.
+struct ExclusionSide {
+    Index Body = NoIndex, Leaf = NoIndex;
+    auto operator<=>(const ExclusionSide &) const = default;
+};
+using ExcludedPair = std::array<ExclusionSide, 2>;
+
 struct SweptMesh {
     BodyId Body;
     Index Shape = NoIndex;
@@ -240,6 +249,12 @@ struct World {
     bool RemoveJoint(Index);
     // Replace a live joint's configuration and reset its solver history.
     bool SetJoint(Index, const JointDesc &);
+    // Replace the pairs of bodies or leaves that never collide, besides the bodies of each collision-suppressing joint, and wake the bodies of each pair that changed.
+    // A leaf past the body's leaf count matches no leaf.
+    // Return false and keep the current pairs for a pair within one body or with a dead body, or for more pairs than the limit.
+    bool SetExcludedPairs(std::span<const ExcludedPair>);
+    // Each excluded pair with its lesser side first, sorted.
+    std::span<const ExcludedPair> ExcludedPairs() const { return Pairs; }
 
     bool RemoveShape(Index);
     // Removes each live shape that no body and no other compound holds, checking every shape in one pass.
@@ -301,7 +316,7 @@ struct World {
     uint32_t JointCount() const { return NumJoints; }
 
     struct Overflows {
-        uint32_t Bodies{}, Shapes{}, Joints{}, ShapeVertices{}, HullFaces{}, Triangles{}, BvhNodes{}, CompoundChildren{};
+        uint32_t Bodies{}, Shapes{}, Joints{}, ExcludedPairs{}, ShapeVertices{}, HullFaces{}, Triangles{}, BvhNodes{}, CompoundChildren{};
     };
     Overflows Overflow{};
 
@@ -326,7 +341,8 @@ struct World {
     Index Child(Index compound, uint32_t i) const { return ChildOf(Shapes[compound], i, CompoundChildren.All().data()); }
     mtl::Buffer<Material> Materials;
     mtl::Buffer<Filter> Filters;
-    mtl::Buffer<Index> Jointed; // Body offsets precede two partner indices per collision-suppressing joint.
+    // Body offsets precede each body's exclusions as `ExcludesLeaves` reads them: the bodies of each collision-suppressing joint and each excluded pair.
+    mtl::Buffer<Index> Excluded;
     mtl::Buffer<Index> JointIncidence; // Body offsets precede incident joint indices in ascending order.
 
     mtl::Buffer<BodyBounds> Bounds;
@@ -395,7 +411,7 @@ private:
     void EndSensorOverlaps(std::span<const uint8_t> removed);
     void ReleaseShape(Index);
 
-    void RebuildJointed();
+    void RebuildExcluded();
     bool EngageJoint(Index joint);
     bool RetireJoint(Index joint);
     void ReclaimBodies();
@@ -406,6 +422,8 @@ private:
     // Private welded shape per body, or NoIndex.
     std::vector<Index> WeldedShapes;
     std::vector<Index> FreeBodies, FreeShapes, FreeJoints;
+    std::vector<ExcludedPair> Pairs;
+    uint32_t PairLimit{};
 
     std::vector<Index> RetiredBodies;
     std::vector<uint32_t> Spawns;

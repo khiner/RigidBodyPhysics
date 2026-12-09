@@ -351,6 +351,15 @@ struct Filter {
 // Contacts, sensor overlaps and joints act only between bodies that share a scope.
 inline bool SharesScope(Filter a, Filter b) { return (a.Scope & b.Scope) != 0; }
 
+// Whether the body's leaf never collides with the other body's leaf, where an `other_leaf` of NoIndex asks for an exclusion of every leaf of the other body.
+// `excluded` holds each body's offset, then each exclusion as a partner, the body's own leaf and the partner's leaf, a NoIndex leaf standing for every leaf.
+template<typename Exclusions> inline bool ExcludesLeaves(Exclusions excluded, uint body, uint leaf, uint other, uint other_leaf) {
+    for (uint i = excluded[body]; i < excluded[body + 1]; i += 3) {
+        if (excluded[i] == other && (excluded[i + 1] == NoIndex || excluded[i + 1] == leaf) && (excluded[i + 2] == NoIndex || excluded[i + 2] == other_leaf)) return true;
+    }
+    return false;
+}
+
 // Color in the low byte, contact degree in the remaining bits.
 GPU_CONSTANT uint ColorDegreeShift = 8;
 GPU_CONSTANT uint MaxColorDegree = 255;
