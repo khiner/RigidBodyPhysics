@@ -98,6 +98,10 @@ struct JointDesc {
     // Viscous coefficients in N s/m and N m s/rad, independent of spring stiffness.
     float3 LinearDamping{0, 0, 0}, AngularDamping{0, 0, 0};
     bool Collide = false;
+    // The joint breaks after a step whose locked and limited axes carry more force in newtons or torque in newton metres than these.
+    // The drives' forces are not counted.
+    // A broken joint stops constraining its bodies and suppressing their collisions until ResetDynamics.
+    float BreakForce = INFINITY, BreakTorque = INFINITY;
     JointDrive Drives[6]{};
     // Grouped limits use XYZ masks stored on the lowest selected axis.
     // Other selected axes must be free.
@@ -248,6 +252,7 @@ struct World {
     void RemoveBodies(std::span<const Index>);
     bool RemoveJoint(Index);
     // Replace a live joint's configuration and reset its solver history.
+    // A broken joint stays broken.
     bool SetJoint(Index, const JointDesc &);
     // Replace the pairs of bodies or leaves that never collide, besides the bodies of each collision-suppressing joint, and wake the bodies of each pair that changed.
     // A leaf past the body's leaf count matches no leaf.
@@ -299,6 +304,7 @@ struct World {
 
     // Restart at the current poses and velocities after a completed advance.
     // Preserve bodies, geometry, joint configuration and identities; discard solver history and queued reports.
+    // Broken joints hold again.
     // Completed step numbering restarts at zero.
     void ResetDynamics();
 
@@ -342,6 +348,7 @@ struct World {
     mtl::Buffer<Material> Materials;
     mtl::Buffer<Filter> Filters;
     // Body offsets precede each body's exclusions as `ExcludesLeaves` reads them: the bodies of each collision-suppressing joint and each excluded pair.
+    // A joint that breaks clears the partner of its own two entries.
     mtl::Buffer<Index> Excluded;
     mtl::Buffer<Index> JointIncidence; // Body offsets precede incident joint indices in ascending order.
 

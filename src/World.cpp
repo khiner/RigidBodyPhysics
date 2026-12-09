@@ -447,7 +447,12 @@ void World::ResetDynamics() {
         if (buffer->Handle) std::ranges::fill(buffer->All().first(contacts), Contact{});
     std::ranges::fill(IncomingSlots.All().first(contacts), NoIndex);
     if (SensorRefusals.Handle) std::ranges::fill(SensorRefusals.All().first(NumBodies), 0);
-    for (auto &joint : Joints.All().first(NumJoints)) ResetJoint(joint);
+    bool restored = false;
+    for (Index index = 0; index < NumJoints; ++index) {
+        ResetJoint(Joints[index]);
+        if (LiveJoints[index] && std::exchange(Joints[index].Broken, 0u)) restored |= EngageJoint(index);
+    }
+    if (restored) RebuildExcluded();
     Changes.clear();
     SensorOverlaps.clear();
     SensorChanges.clear();
@@ -964,6 +969,8 @@ std::optional<Joint> MakeJoint(const JointDesc &desc, Pose a, Pose b) {
         .AngularModes = Modes(desc.Angular),
         .Active = 1,
         .Suppresses = desc.Collide ? 0u : 1u,
+        .BreakForce = desc.BreakForce,
+        .BreakTorque = desc.BreakTorque,
     };
     std::ranges::copy(desc.Drives, joint.Drives);
     std::ranges::copy(desc.LinearLimitAxes, joint.LinearLimitAxes);
@@ -988,12 +995,14 @@ Index World::AddJoint(const JointDesc &desc) {
 
 bool World::SetJoint(Index index, const JointDesc &desc) {
     if (index >= NumJoints || !LiveJoints[index] || !Alive(desc.BodyA) || !Alive(desc.BodyB)) return false;
-    const auto joint = MakeJoint(desc, Poses[desc.BodyA], Poses[desc.BodyB]);
+    auto joint = MakeJoint(desc, Poses[desc.BodyA], Poses[desc.BodyB]);
     if (!joint) return false;
     auto &current = Joints[index];
     const bool topology_changed = current.BodyA != desc.BodyA || current.BodyB != desc.BodyB || current.Suppresses != joint->Suppresses;
     const uint32_t was_active = current.Active;
     Quiet[current.BodyA] = Quiet[current.BodyB] = Quiet[desc.BodyA] = Quiet[desc.BodyB] = 0;
+    joint->Broken = current.Broken;
+    std::ranges::copy(current.Exclusions, joint->Exclusions);
     current = *joint;
     EngageJoint(index);
     if (topology_changed || current.Active != was_active) RebuildExcluded();
@@ -1014,10 +1023,10 @@ bool World::SetBodyScope(Index body, uint64_t scope) {
     return true;
 }
 
-// A joint is active while its bodies share a scope, and a change of engagement discards its solver history.
+// A joint is active while it is unbroken and its bodies share a scope, and a change of engagement discards its solver history.
 bool World::EngageJoint(Index index) {
     Joint &joint = Joints[index];
-    const uint32_t active = SharesScope(Filters[joint.BodyA], Filters[joint.BodyB]) ? 1u : 0u;
+    const uint32_t active = !joint.Broken && SharesScope(Filters[joint.BodyA], Filters[joint.BodyB]) ? 1u : 0u;
     if (joint.Active == active) return false;
     joint.Active = active;
     ResetJoint(joint);
@@ -1028,16 +1037,24 @@ bool World::EngageJoint(Index index) {
 void World::RebuildExcluded() {
     TrimTail(NumJoints, FreeJoints, [this](Index at) { return LiveJoints[at] != 0; });
     // Lays out each body's entries after the body offsets, calling `entries` once to count them and once to write them.
+    // Adding an entry returns its first word while writing, and NoIndex while counting.
     const auto layout = [this](mtl::Buffer<Index> &links, auto &&entries) {
         std::vector<Index> cursor(NumBodies, 0);
-        entries([&](Index body, auto... entry) { cursor[body] += sizeof...(entry); });
+        entries([&](Index body, auto... entry) {
+            cursor[body] += sizeof...(entry);
+            return NoIndex;
+        });
         Index end = Poses.Capacity + 1;
         for (Index body = 0; body < NumBodies; ++body) {
             links[body] = end;
             end += std::exchange(cursor[body], links[body]);
         }
         links[NumBodies] = end;
-        entries([&](Index body, auto... entry) { ((links[cursor[body]++] = entry), ...); });
+        entries([&](Index body, auto... entry) {
+            const Index first = cursor[body];
+            ((links[cursor[body]++] = entry), ...);
+            return first;
+        });
     };
     // Each body's joints.
     layout(JointIncidence, [this](auto &&add) {
@@ -1048,14 +1065,12 @@ void World::RebuildExcluded() {
         }
     });
     // Each body's exclusions as `ExcludesLeaves` reads them: the partner, the body's leaf and the partner's leaf.
+    // Each collision-suppressing joint holds the words of its own two entries, which its break clears.
     layout(Excluded, [this](auto &&add) {
         const auto exclude = [&](ExclusionSide a, ExclusionSide b) {
-            add(a.Body, b.Body, a.Leaf, b.Leaf);
-            add(b.Body, a.Body, b.Leaf, a.Leaf);
+            return std::array{add(a.Body, b.Body, a.Leaf, b.Leaf), add(b.Body, a.Body, b.Leaf, a.Leaf)};
         };
-        for (Index i = 0; i < NumJoints; ++i) {
-            if (Joints[i].Active && Joints[i].Suppresses) exclude({Joints[i].BodyA}, {Joints[i].BodyB});
-        }
+        for (auto &joint : Joints.All().first(NumJoints)) std::ranges::copy(joint.Active && joint.Suppresses ? exclude({joint.BodyA}, {joint.BodyB}) : std::array{NoIndex, NoIndex}, joint.Exclusions);
         for (const auto [a, b] : Pairs) exclude(a, b);
     });
 }

@@ -139,7 +139,7 @@ private:
     struct Recording {
         uint32_t Bodies{}, Joints{}, Iterations{}, Colors{}, ColoringPasses{};
         uint32_t ColliderFeatures{}, Parameter{};
-        bool GpuColors = false, Snapshot = false;
+        bool GpuColors = false, Snapshot = false, BreakableJoints = false;
     };
 
     using Pass = shaders::Pass;

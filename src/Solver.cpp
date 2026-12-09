@@ -821,6 +821,8 @@ AdvanceResult Solver::Advance(World &world, const StepSettings &settings, uint32
     world.RefreshFilters();
     PrepareFollowers(world, followers);
     const uint32_t joints = world.JointCount();
+    // An active joint with a finite break force or torque runs the break test before each step.
+    const bool breakable = std::ranges::any_of(world.Joints.All().first(joints), [](const Joint &joint) { return joint.Active && (std::isfinite(joint.BreakForce) || std::isfinite(joint.BreakTorque)); });
     const uint32_t collider_features = ColliderFeatures(world);
     PrepareQueries(world, collider_features);
     AdvanceResult result;
@@ -909,7 +911,7 @@ AdvanceResult Solver::Advance(World &world, const StepSettings &settings, uint32
                 .QueuedQueries = bool(collider_features & MeshQueries) && QueuedQueriesFit(bodies),
             };
 
-            Encode(encoder, {.Bodies = bodies, .Joints = joints, .Iterations = settings.Iterations, .Colors = colors, .ColoringPasses = settings.ColoringPasses, .ColliderFeatures = collider_features, .Parameter = index, .GpuColors = index != 0, .Snapshot = snapshot}, world);
+            Encode(encoder, {.Bodies = bodies, .Joints = joints, .Iterations = settings.Iterations, .Colors = colors, .ColoringPasses = settings.ColoringPasses, .ColliderFeatures = collider_features, .Parameter = index, .GpuColors = index != 0, .Snapshot = snapshot, .BreakableJoints = breakable}, world);
         }
         recording.End();
         const MTL4::CommandBuffer *list[]{Commands.get()};
@@ -1159,6 +1161,8 @@ void Solver::Encode(MTL4::ComputeCommandEncoder *encoder, const Recording &recor
         Table->setAddress(Followers.Address() + range.First * sizeof(SensorFollower), 26);
         Dispatch(encoder, FollowPass, range.Count);
     }
+    // A joint broken by the previous step's load no longer suppresses this step's collisions.
+    if (recording.BreakableJoints) Dispatch(encoder, BreakJointsPass, joints);
     if (complete) {
         const uint64_t output = Outputs.Address() + recording.Parameter * Layout.Stride;
         FullData[recording.Parameter] = {

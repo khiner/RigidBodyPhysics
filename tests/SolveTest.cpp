@@ -1807,6 +1807,45 @@ TEST_CASE_FIXTURE(OnDevice, "world: contact retirement and slot reuse preserve i
             CHECK(world.Excluded[anchor] == world.Excluded[anchor + 1]);
         }
     }
+    SUBCASE("a joint carrying more than its break force or torque stops holding and lets its bodies collide until a dynamics reset") {
+        // Gravity along -X presses the held box into the anchor it overlaps, and the fixed joint above the box's center carries 9810 N and 4905 N m.
+        // Soft locks carry the same load through their springs.
+        const StepSettings settings{.Gravity = {-9.81f, 0, 0}};
+        struct Limits {
+            float Force, Torque;
+            bool Breaks;
+            float Stiffness = INFINITY;
+        };
+        for (const auto limits : {Limits{5000, INFINITY, true}, Limits{INFINITY, 3000, true}, Limits{20000, 10000, false}, Limits{5000, INFINITY, true, 1e6f}}) {
+            CAPTURE(limits.Force);
+            CAPTURE(limits.Torque);
+            CAPTURE(limits.Stiffness);
+            World world{context};
+            const auto shape = world.AddShape(UnitBox);
+            const auto anchor = world.AddBody({.Shape = shape, .Density = 0});
+            const auto held = world.AddBody({.Pose = At(float3{0.5f, 0, 0}), .Shape = shape});
+            const float3 stiffness{limits.Stiffness, limits.Stiffness, limits.Stiffness};
+            const JointDesc desc{.BodyA = held, .BodyB = anchor, .At = {0.5f, 0.5f, 0}, .Angular = {AxisLocked, AxisLocked, AxisLocked}, .LinearStiffness = stiffness, .AngularStiffness = stiffness, .BreakForce = limits.Force, .BreakTorque = limits.Torque};
+            const auto joint = world.AddJoint(desc);
+            REQUIRE(joint != NoIndex);
+            Run(solver, world, 200, settings);
+            CHECK(bool(world.Joints[joint].Broken) == limits.Breaks);
+            if (!limits.Breaks) {
+                CHECK(world.Poses[held].Position.x == doctest::Approx(0.5f).epsilon(0.01));
+                continue;
+            }
+            CHECK(world.Poses[held].Position.x > 1 - MaxPenetration);
+            world.Poses[held] = At(float3{0.5f, 0, 0});
+            world.Velocities[held] = {};
+            REQUIRE(world.SetJoint(joint, desc));
+            CHECK(world.Joints[joint].Broken);
+            world.ResetDynamics();
+            CHECK(world.Joints[joint].Active);
+            CHECK(world.Excluded[world.Joints[joint].Exclusions[0]] == anchor);
+            Run(solver, world, 1, settings);
+            CHECK(world.Poses[held].Position.x == doctest::Approx(0.5f).epsilon(0.01));
+        }
+    }
     SUBCASE("incoming lists match retained solid contacts through sensors and body reuse") {
         for (uint32_t count : {3u, 35u, 300u}) {
             CAPTURE(count);

@@ -564,6 +564,11 @@ struct Joint {
     uint LinearLimitAxes[3]{}, AngularLimitAxes[3]{};
 
     uint Suppresses;
+    // The force and torque in newtons and newton metres that the locked and limited axes may carry in a step before the joint breaks.
+    float BreakForce, BreakTorque;
+    uint Broken;
+    // The word of each body's exclusion of the other that this joint suppresses collisions through, or NoIndex.
+    Index Exclusions[2];
 };
 
 inline uint AxisMode(uint modes, uint axis) { return (modes >> (3 * axis)) & 7u; }

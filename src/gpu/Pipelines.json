@@ -25,6 +25,7 @@
   {"pass_name": "FillIncomingPass", "kernel": "FillIncoming", "source": "Solve"},
   {"pass_name": "SortIncomingPass", "kernel": "SortIncoming", "source": "Solve"},
   {"pass_name": "PrepareJointsPass", "kernel": "PrepareJoints", "source": "Solve"},
+  {"pass_name": "BreakJointsPass", "kernel": "BreakJoints", "source": "Solve"},
   {"pass_name": "WarmStartPass", "kernel": "WarmStart", "source": "Solve"},
   {"pass_name": "ColorPass", "kernel": "UpdateColors", "source": "Solve"},
   {"pass_name": "PublishColorPass", "kernel": "PublishColors", "source": "Solve"},

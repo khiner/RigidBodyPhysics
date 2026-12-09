@@ -49,6 +49,8 @@ The normal points from body B toward A.
 Penetration and the normal dual are negative.
 Contact rows include normal response and Coulomb friction.
 Joint rows support independently configured linear and angular limits, drives, springs and damping.
+A joint breaks before a step's collision search once the previous step's locked and limited axes carried more force or torque than its limits, counting soft axes' springs and every axis's damping but no drive.
+A broken joint neither constrains its bodies nor suppresses their collisions until a dynamics reset.
 The body solve assembles a compensated 6-by-6 matrix and gradient and uses LDL factorization.
 Compensated arithmetic preserves inertial terms beside stiff constraints.
 Poses and velocities use single precision.

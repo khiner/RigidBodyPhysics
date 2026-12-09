@@ -3505,6 +3505,35 @@ kernel void UpdateJointDuals(
     UpdateJointDual(joints, poses, initial, p, updated, index, lane);
 }
 
+// Before a step's collision search, break each joint whose locked and limited axes carried more force or torque than its limits in the previous step.
+// The rows' forces sum to the force at the anchors on the linear axes, and to the torque about them on the angular axes.
+// A broken joint stops constraining its bodies, and clearing its exclusion entries lets them collide.
+kernel void BreakJoints(
+    device Joint *joints [[buffer(16)]], device const Pose *poses [[buffer(0)]],
+    device Index *excluded [[buffer(20)]], constant StepParams &p [[buffer(7)]],
+    uint index [[thread_position_in_grid]]
+) {
+    if (index >= p.JointCount) return;
+    device Joint &joint = joints[index];
+    if (!joint.Active || (isinf(joint.BreakForce) && isinf(joint.BreakTorque))) return;
+    device const Joint &state = joint;
+    const JointMeasure measured = MeasureJoint(&state, poses[joint.BodyA], poses[joint.BodyB], poses);
+    float3 force{0}, torque{0};
+    for (uint row = 0; row < 6; ++row) {
+        const AxisSetup setup = JointRowAt(&state, measured, row);
+        float c, damped, low, high;
+        if ((setup.Mode != AxisLocked && setup.Mode != AxisLimited) || !JointRow(setup, p.DeltaTime, c, damped, low, high)) continue;
+        // A row carries its elastic force, the dual of a hard row or the spring of a soft one, and its damping, which a hard row's dual leaves out.
+        const float elastic = IsHard(setup.Stiffness) ? setup.Lambda : setup.Penalty * c;
+        (row < 3 ? force : torque) += clamp(elastic + setup.Damping / p.DeltaTime * damped, low, high) * setup.Axis;
+    }
+    if (length(force) <= joint.BreakForce && length(torque) <= joint.BreakTorque) return;
+    joint.Active = 0;
+    joint.Broken = 1;
+    for (uint side = 0; side < 2; ++side)
+        if (joint.Exclusions[side] != NoIndex) excluded[joint.Exclusions[side]] = NoIndex;
+}
+
 kernel void ScanIncoming(
     device Adjacency *incoming [[buffer(17)]], device uint *blocks [[buffer(14)]],
     constant StepParams &p [[buffer(7)]], uint body [[thread_position_in_grid]],
