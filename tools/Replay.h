@@ -80,7 +80,7 @@ struct Writer {
         Write(Out, w.Materials.All().first(Bodies));
         Write(Out, w.Filters.All().first(Bodies));
         Write(Out, w.Joints.All().first(Joints));
-        Write(Out, w.Jointed.All());
+        Write(Out, w.Excluded.All());
     }
     void Step(const World &w, const StepSettings &settings, const StepResult &step) {
         if (w.BodyCount() != Bodies || w.ShapeCount() != Shapes || w.JointCount() != Joints)
@@ -142,7 +142,7 @@ struct Reader {
                 throw std::runtime_error("Cannot restore replay joint");
             w.Joints[i] = joint;
         }
-        Read(In, w.Jointed.All());
+        Read(In, w.Excluded.All());
         w.TrackContacts = Info.TrackContacts;
         w.TrackSensors = Info.TrackSensors;
     }
